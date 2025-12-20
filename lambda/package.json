@@ -2,6 +2,13 @@
   "name": "lambda-function",
   "version": "1.0.0",
   "description": "Simple Lambda function with GitHub Actions deployment",
-  "main": "index.js"
+  "main": "index.js",
+  "dependencies": {
+    "@aws-sdk/client-secrets-manager": "^3.450.0"
+  },
+  "devDependencies": {},
+  "scripts": {
+    "test": "echo \"No tests specified\" && exit 0"
+  }
 }
 

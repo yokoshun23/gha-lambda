@@ -149,14 +149,26 @@ git push origin main
 
 ### 環境変数の追加
 
+**⚠️ セキュリティ上の注意**: API KeyやシークレットはTerraformに直接ハードコードせず、AWS Secrets Managerを使用してください。
+
+#### AWS Secrets Managerを使用する場合（推奨）
+
+1. AWS Secrets Managerでシークレットを作成
+2. Lambda関数にSecrets Managerへのアクセス権限を付与
+3. Lambda関数内でシークレットを取得
+
+詳細は後述の「セキュアなシークレット管理」セクションを参照してください。
+
+#### 環境変数の追加（非機密情報のみ）
+
 `terraform/lambda.tf` の `environment` ブロックに追加：
 
 ```hcl
 environment {
   variables = {
     ENVIRONMENT = var.environment
-    API_KEY     = "your-api-key"
     LOG_LEVEL   = "info"
+    REGION      = var.aws_region
   }
 }
 ```
@@ -218,6 +230,93 @@ GitHub Secretsの認証情報を確認してください。IAMユーザーに適
 - [AWS Lambda Documentation](https://docs.aws.amazon.com/lambda/)
 - [Terraform AWS Provider](https://registry.terraform.io/providers/hashicorp/aws/latest/docs)
 - [GitHub Actions Documentation](https://docs.github.com/en/actions)
+
+## 🔒 セキュアなシークレット管理
+
+### AWS Secrets Managerの使用（推奨）
+
+シークレット情報（API Key、パスワード、トークンなど）は絶対に平文でコードに書かないでください。AWS Secrets Managerを使用します。
+
+#### 1. Secrets Managerでシークレットを作成
+
+```bash
+aws secretsmanager create-secret \
+  --name my-lambda-secrets \
+  --secret-string '{"API_KEY":"your-actual-api-key","DB_PASSWORD":"your-password"}'
+```
+
+#### 2. Lambda関数にアクセス権限を付与
+
+`terraform/iam.tf` に以下を追加：
+
+```hcl
+# Secrets Managerへのアクセス権限
+resource "aws_iam_role_policy" "lambda_secrets" {
+  name = "${var.function_name}-secrets-policy"
+  role = aws_iam_role.lambda_exec.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [
+      {
+        Effect = "Allow"
+        Action = [
+          "secretsmanager:GetSecretValue"
+        ]
+        Resource = "arn:aws:secretsmanager:${var.aws_region}:*:secret:my-lambda-secrets-*"
+      }
+    ]
+  })
+}
+```
+
+#### 3. Lambda関数でシークレットを取得
+
+`lambda/index.js` にシークレット取得処理を追加：
+
+```javascript
+const { SecretsManagerClient, GetSecretValueCommand } = require("@aws-sdk/client-secrets-manager");
+
+async function getSecrets() {
+  const client = new SecretsManagerClient({ region: "ap-northeast-1" });
+  const response = await client.send(
+    new GetSecretValueCommand({ SecretId: "my-lambda-secrets" })
+  );
+  return JSON.parse(response.SecretString);
+}
+
+exports.handler = async (event) => {
+  const secrets = await getSecrets();
+  // secrets.API_KEY を安全に使用
+};
+```
+
+### 環境変数（GitHub Secrets）の使用
+
+GitHub Actionsでは、以下のシークレットを設定します：
+
+- `AWS_ACCESS_KEY_ID` - AWS認証情報（絶対に平文でコミットしない）
+- `AWS_SECRET_ACCESS_KEY` - AWSシークレットキー（絶対に平文でコミットしない）
+
+これらは `.github/workflows/deploy.yml` で以下のように参照します：
+
+```yaml
+env:
+  AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+  AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+```
+
+### ⚠️ やってはいけないこと
+
+❌ Terraformファイルに直接シークレットを書く
+❌ JavaScriptファイルに直接API Keyを書く
+❌ `.env` ファイルをGitにコミットする
+❌ AWS認証情報をコードに埋め込む
+
+✅ AWS Secrets Managerを使う
+✅ GitHub Secretsを使う
+✅ 環境変数から読み込む
+✅ `.gitignore` で機密ファイルを除外する
 
 ## 🎯 今後の拡張アイデア
 

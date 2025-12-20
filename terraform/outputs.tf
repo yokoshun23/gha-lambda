@@ -1,10 +1,20 @@
-output "lambda_function_name" {
+output "function_name" {
   description = "Name of the Lambda function"
   value       = aws_lambda_function.main.function_name
 }
 
-output "lambda_function_arn" {
+output "function_arn" {
   description = "ARN of the Lambda function"
+  value       = aws_lambda_function.main.arn
+}
+
+output "lambda_function_name" {
+  description = "Name of the Lambda function (deprecated, use function_name)"
+  value       = aws_lambda_function.main.function_name
+}
+
+output "lambda_function_arn" {
+  description = "ARN of the Lambda function (deprecated, use function_arn)"
   value       = aws_lambda_function.main.arn
 }
 

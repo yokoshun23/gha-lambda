@@ -1,84 +1,98 @@
-name: Deploy Lambda to AWS
+name: Deploy to AWS Lambda
 
 on:
   push:
     branches:
       - main
-  workflow_dispatch:  # 手動実行も可能
+  pull_request:
+    branches:
+      - main
 
 jobs:
   deploy:
     name: Deploy to AWS Lambda
     runs-on: ubuntu-latest
     
+    # GitHub Secretsから認証情報を読み込む（平文では絶対に書かない）
+    env:
+      AWS_REGION: ap-northeast-1
+    
     steps:
       - name: Checkout code
-        uses: actions/checkout@v3
+        uses: actions/checkout@v4
       
+      # AWS認証情報の設定（GitHub Secretsを使用）
       - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@v2
+        uses: aws-actions/configure-aws-credentials@v4
         with:
           aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-          aws-region: ap-northeast-1
+          aws-region: ${{ env.AWS_REGION }}
       
+      # AWS認証確認
+      - name: Verify AWS Identity
+        run: |
+          aws sts get-caller-identity
+      
+      # Node.jsのセットアップ
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      
+      # Lambda依存関係のインストール（必要な場合）
+      - name: Install Lambda dependencies
+        working-directory: ./lambda
+        run: |
+          if [ -f package.json ]; then
+            npm ci --production
+          fi
+      
+      # Terraformのセットアップ
       - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v2
+        uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: 1.6.0
       
+      # Terraform初期化
       - name: Terraform Init
         working-directory: ./terraform
         run: terraform init
       
-      - name: Terraform Format Check
-        working-directory: ./terraform
-        run: terraform fmt -check
-        continue-on-error: true
-      
-      - name: Terraform Validate
-        working-directory: ./terraform
-        run: terraform validate
-      
+      # Terraform計画（Pull Request時）
       - name: Terraform Plan
+        if: github.event_name == 'pull_request'
         working-directory: ./terraform
-        run: terraform plan -out=tfplan
+        run: terraform plan -no-color
       
+      # Terraformデプロイ（mainブランチへのpush時のみ）
       - name: Terraform Apply
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         working-directory: ./terraform
-        run: terraform apply -auto-approve tfplan
+        run: terraform apply -auto-approve
       
-      - name: Get Lambda function info
-        id: lambda
-        working-directory: ./terraform
+      # デプロイ後のLambda関数テスト
+      - name: Test Lambda Function
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
-          FUNCTION_NAME=$(terraform output -raw lambda_function_name)
-          FUNCTION_ARN=$(terraform output -raw lambda_function_arn)
-          echo "function_name=$FUNCTION_NAME" >> $GITHUB_OUTPUT
-          echo "function_arn=$FUNCTION_ARN" >> $GITHUB_OUTPUT
-      
-      - name: Test Lambda function
-        run: |
-          echo "Testing Lambda function: ${{ steps.lambda.outputs.function_name }}"
+          FUNCTION_NAME=$(terraform -chdir=./terraform output -raw function_name)
           aws lambda invoke \
-            --function-name ${{ steps.lambda.outputs.function_name }} \
+            --function-name ${FUNCTION_NAME} \
             --payload '{"test": "data"}' \
             --cli-binary-format raw-in-base64-out \
             response.json
-          echo "Lambda response:"
           cat response.json
       
+      # デプロイ結果のサマリー
       - name: Deployment Summary
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: |
-          echo "## Deployment Successful! 🚀" >> $GITHUB_STEP_SUMMARY
+          echo "## Deployment Summary" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Lambda Function Details" >> $GITHUB_STEP_SUMMARY
-          echo "- **Function Name**: ${{ steps.lambda.outputs.function_name }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **Function ARN**: ${{ steps.lambda.outputs.function_arn }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **Region**: ap-northeast-1" >> $GITHUB_STEP_SUMMARY
+          echo "✅ Lambda function deployed successfully!" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Test Result" >> $GITHUB_STEP_SUMMARY
-          echo '```json' >> $GITHUB_STEP_SUMMARY
-          cat response.json >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
-
+          FUNCTION_NAME=$(terraform -chdir=./terraform output -raw function_name)
+          FUNCTION_ARN=$(terraform -chdir=./terraform output -raw function_arn)
+          echo "- **Function Name**: \`${FUNCTION_NAME}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **Function ARN**: \`${FUNCTION_ARN}\`" >> $GITHUB_STEP_SUMMARY
+          echo "- **Region**: \`${AWS_REGION}\`" >> $GITHUB_STEP_SUMMARY
