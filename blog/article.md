@@ -1,12 +1,12 @@
-# GitHub Actions で AWS Lambda 関数を自動デプロイする
+# GitHub Actions で Lambda 関数の更新を自動デプロイする
 
 ## はじめに
 
 こんにちは。shumpei です。
 
-AWS Lambda は、サーバーレスアーキテクチャを実現するための強力なサービスです。GitHub Actions を使用すると、コードをプッシュするだけで自動的に Lambda 関数をデプロイすることが可能です。
+AWS Lambda は、サーバーレスアーキテクチャを実装できるサービスです。GitHub Actions を使用すると、Lambda 関数のコード変更を自動的にデプロイすることが可能です。
 
-本記事では、GitHub Actions でCI/CDパイプラインを構築し、コードの変更をリポジトリにプッシュするだけで、自動的にLambda関数がデプロイされる仕組みを構築する方法を紹介していきます。
+本記事では、GitHub Actions で CI/CD パイプラインを構築し、コードをプッシュするだけで自動的に Lambda 関数が更新される仕組みを構築する方法を紹介していきます。
 
 ## 構成概要
 
@@ -17,36 +17,37 @@ AWS Lambda は、サーバーレスアーキテクチャを実現するための
 ```
 GitHub リポジトリ
   ├─ lambda/index.js (Lambda 関数コード)
+  ├─ terraform/ (インフラ定義 ※詳細は省略)
   └─ .github/workflows/deploy.yml (ワークフロー定義)
          │
          │ git push でトリガー
          ↓
   GitHub Actions (自動実行)
          │
-         │ AWS にデプロイ
+         │ AWS に反映
          ↓
   AWS Lambda (本番環境)
 ```
 
-### デプロイの流れ
+### 更新の流れ
 
 1. **コードを編集** → Lambda 関数のコードを修正
 2. **git push** → GitHub にプッシュ
 3. **GitHub Actions が起動** → ワークフローが自動実行
-4. **Lambda 関数をデプロイ** → AWS に自動デプロイ
-5. **自動テスト** → デプロイ後、動作確認を実行
-6. **完了** → サマリーで結果を確認
+4. **Lambda 関数を更新** → AWS に変更を自動反映
+5. **自動テスト** → 更新後の動作確認を実行
+6. **完了** → 更新完了
 
 
 ## 必要なリソース
 
-今回の GitHub Actions で Lambda 関数を自動デプロイする方法で必要となるリソースを簡単に説明していきます。
+今回の GitHub Actions で Lambda 関数の更新を自動化する方法で必要となるリソースを簡単に説明していきます。
 
 - **Lambda 関数コード**  
   実際に実行される JavaScript コードです。`lambda/` ディレクトリに配置します。
 
 - **GitHub Actions ワークフロー**  
-  `.github/workflows/deploy.yml` に定義する自動デプロイのパイプラインです。コードをプッシュすると自動的に実行されます。
+  `.github/workflows/deploy.yml` に定義する自動化のパイプラインです。コードをプッシュすると自動的に実行されます。
 
 - **Terraform 定義ファイル**  
   Lambda 関数とインフラリソースを定義します（本記事では詳細は省略します）。
@@ -59,15 +60,16 @@ GitHub リポジトリ
 本記事では、以下の準備が完了している前提で進めていきます。
 
 - AWS アカウントの作成
+- **Lambda 関数が既に作成されていること**（Terraform などで構築済み）
 - デプロイ用 IAM ユーザーの作成（必要な権限: `AWSLambdaFullAccess`, `IAMFullAccess`, `CloudWatchLogsFullAccess`）
 - GitHub リポジトリの作成
 - GitHub Secrets の設定（`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`）
 
-これらのリソース実装の記載は省略させていただくのであらかじめご了承ください。
+本記事では、既存の Lambda 関数のコードを更新する自動化に焦点を当てるため、インフラ構築の詳細は省略します。
 
-## Lambda 関数の作成
+## Lambda 関数のコード
 
-まずは、シンプルな Lambda 関数を作成していきます。
+今回更新対象となる Lambda 関数のコードです。シンプルな構成になっています。
 
 ### lambda/index.js
 
@@ -147,18 +149,18 @@ jobs:
         run: terraform init
       
       # ステップ5: Terraform の実行計画を作成
-      # どのようなリソースが作成・変更されるか確認
+      # どのような変更が適用されるか確認
       - name: Terraform Plan
         working-directory: ./terraform
         run: terraform plan -out=tfplan
       
-      # ステップ6: Terraform を実行してインフラをデプロイ
-      # Lambda 関数、IAM ロール、CloudWatch Logs などを作成
+      # ステップ6: Terraform を実行して変更を適用
+      # Lambda 関数のコードを更新
       - name: Terraform Apply
         working-directory: ./terraform
         run: terraform apply -auto-approve tfplan
       
-      # ステップ7: デプロイされた Lambda 関数の情報を取得
+      # ステップ7: Lambda 関数の情報を取得
       # 後続のステップで使用するために GITHUB_OUTPUT に保存
       - name: Get Lambda function info
         id: lambda
@@ -170,7 +172,7 @@ jobs:
           echo "function_arn=$FUNCTION_ARN" >> $GITHUB_OUTPUT
       
       # ステップ8: Lambda 関数のテスト実行
-      # デプロイした Lambda 関数が正常に動作するか確認
+      # 更新した Lambda 関数が正常に動作するか確認
       - name: Test Lambda function
         run: |
           echo "Testing Lambda function: ${{ steps.lambda.outputs.function_name }}"
@@ -181,22 +183,6 @@ jobs:
             response.json
           echo "Lambda response:"
           cat response.json
-      
-      # ステップ9: デプロイサマリーを GitHub Actions に表示
-      # Actions タブで見やすいサマリーを表示
-      - name: Deployment Summary
-        run: |
-          echo "## Deployment Successful! 🚀" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Lambda Function Details" >> $GITHUB_STEP_SUMMARY
-          echo "- **Function Name**: ${{ steps.lambda.outputs.function_name }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **Function ARN**: ${{ steps.lambda.outputs.function_arn }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **Region**: ap-northeast-1" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Test Result" >> $GITHUB_STEP_SUMMARY
-          echo '```json' >> $GITHUB_STEP_SUMMARY
-          cat response.json >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
 ```
 
 
@@ -208,27 +194,21 @@ jobs:
 **AWS 認証**  
 GitHub Secrets に保存した認証情報を使って、安全に AWS に接続します。
 
-**Terraform でデプロイ**  
-Init、Plan、Apply といったステップが実行され、Lambda 関数、IAM ロール、CloudWatch Logs などが自動的に作成されます。
+**Terraform で更新を適用**  
+Init、Plan、Apply といったステップが実行され、Lambda 関数のコードが自動的に更新されます。
 （フォーマットチェックや構文検証を追加してもいいかもしれません）
 
 **Lambda 関数情報の取得**  
 `$GITHUB_OUTPUT` に書き込むことで、後続のステップから `${{ steps.lambda.outputs.function_name }}` のように参照できます。
 
 **自動テスト**  
-デプロイ後、自動的に Lambda 関数を実行してテストします。`aws lambda invoke` コマンドで実際に関数を呼び出し、正常に動作することを確認します。
-
-**デプロイサマリー**  
-`$GITHUB_STEP_SUMMARY` に書き込むことで、GitHub の Actions タブで見やすいサマリーが表示されます。
+更新後、自動的に Lambda 関数を実行してテストします。`aws lambda invoke` コマンドで実際に関数を呼び出し、正常に動作することを確認します。
 
 以上で、GitHub Actions ワークフローの実装に必要な主要設定が完了です。
 
-## デプロイと確認
+## ワークフローの初回セットアップ
 
 GitHub Actions ワークフローの記述が完了したら、変更をコミットしてプッシュします。
-プッシュすると、GitHub Actions が自動的に起動します。
-
-### デプロイ状況の確認
 
 GitHub リポジトリの **Actions** タブを開くと、ワークフローの実行状況が確認できます。
 
@@ -238,90 +218,55 @@ GitHub リポジトリの **Actions** タブを開くと、ワークフローの
 2. **各ステップの確認**  
    実行状況とログを確認
 
-3. **デプロイ成功の確認**  
-   ✅ が表示され、サマリーに Lambda 関数の情報（関数名、ARN、テスト結果）が表示される
+3. **セットアップ完了の確認**  
+   ✅ が表示され、すべてのステップが正常に完了していれば、セットアップ完了です
 
-デプロイが完了したら AWS コンソール上で実際にリソースが作成されていることを確認しましょう。
+これで、コードをプッシュするだけで自動的に Lambda 関数が更新される仕組みが整いました。
 
-1. **AWS Lambda Console**  
-   `my-lambda-function` という名前の Lambda 関数が作成されていること
+## Lambda 関数の更新
 
-2. **CloudWatch Logs**  
-   `/aws/lambda/my-lambda-function` という名前のロググループが作成されていること
+実際に Lambda 関数のコードを更新してみましょう。
 
-### 動作確認
+例えば、メッセージとバージョンを変更してみます。
 
-各リソースのデプロイが完了したら、Lambda 関数を実行して動作確認していきます。
+**lambda/index.js**
 
-#### AWS コンソールでの確認
+```javascript
+exports.handler = async (event) => {
+    console.log('Event:', JSON.stringify(event));
+    
+    const response = {
+        statusCode: 200,
+        body: JSON.stringify({
+            message: 'Hello from Updated Lambda!',  // メッセージを変更
+            timestamp: new Date().toISOString(),
+            version: '2.0.0'  // バージョンアップ
+        })
+    };
+    
+    return response;
+};
+```
 
-1. [AWS Lambda Console](https://console.aws.amazon.com/lambda) を開く
+コードを修正したら、GitHub にプッシュするだけです。
+プッシュすると GitHub Actions が自動的に起動し、新しいバージョンの Lambda 関数が更新されます。
+
+### 更新の確認
+
+更新完了後、実際にコードが更新されたか確認しましょう。
+
+**AWS コンソールでの確認**
+
+1. Lambda を開く
 2. `my-lambda-function` を選択
 3. **Test** タブでテストイベントを作成・実行
-4. 実行結果とログを確認
+4. 実行結果を確認
 
-#### AWS CLI での確認
-
-```bash
-# Lambda 関数を実行
-aws lambda invoke \
-  --function-name my-lambda-function \
-  --payload '{"test": "data"}' \
-  --cli-binary-format raw-in-base64-out \
-  response.json
-
-# 実行結果を表示
-cat response.json
-```
-
-出力例：
-
-```json
-{
-  "statusCode": 200,
-  "body": "{\"message\":\"Hello from Lambda!\",\"timestamp\":\"2025-12-20T10:30:00.123Z\",\"version\":\"1.0.0\"}"
-}
-```
-
-以上で Lambda 関数が正常に動作していることが確認できました。
-
-このように、GitHub Actions を使用することで、コードをプッシュするだけで自動的に Lambda 関数がデプロイされる仕組みを実現できます。
-
-### Lambda 関数の更新
-
-Lambda 関数を更新したい場合、コードを修正してプッシュするだけで自動的にデプロイされます。
-プッシュすると GitHub Actions が自動的に起動し、新しいバージョンの Lambda 関数がデプロイされます。手動でのデプロイ作業は一切不要です。
-
-## 注意事項
-
-- GitHub Actions の無料枠には制限があります（月 2,000 分）
-- AWS 認証情報は絶対にコードにハードコードしないでください
-- 本番環境では、最小権限の原則に従った IAM ポリシーを使用することをお勧めします
-- 検証後のリソース削除忘れにご注意ください
+レスポンスに `"message": "Hello from Updated Lambda!"` と `"version": "2.0.0"` が表示されていれば、更新が正常に反映されています。
 
 ## まとめ
 
-GitHub Actions を使用して、AWS Lambda 関数の自動デプロイパイプラインを構築してみました。
-
-**ポイントをおさらいすると：**
-
-- **Lambda 関数のコード**を `lambda/` ディレクトリに配置
-- **GitHub Actions ワークフロー**で自動デプロイを実現
-- **GitHub Secrets** で安全に AWS 認証
-- **自動テスト**でデプロイ後の動作を確認
-- **サマリー機能**でデプロイ結果を可視化
-
-今回は基本的な自動デプロイの仕組みを紹介しました。
-実運用では環境分離や承認プロセス、モニタリングなど、さらに考慮すべき点がありますが、ご自身の要件に合わせて拡張していただければと思います。
+GitHub Actions を使用して、Lambda 関数のコード更新を自動化する仕組みを構築しました。
+コードを修正して `git push` するだけで、自動的に Lambda 関数が更新することができます。
 
 本記事がご参考になれば幸いです。
-
-## 参考リンク
-
-### AWS 公式ドキュメント
-
-[blogcard url = "https://docs.aws.amazon.com/ja_jp/lambda/latest/dg/welcome.html"]
-
-### GitHub Actions 公式ドキュメント
-
-[blogcard url = "https://docs.github.com/jp/actions"]
