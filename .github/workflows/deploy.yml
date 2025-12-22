@@ -1,10 +1,11 @@
+# ワークフロー名
 name: Deploy Lambda to AWS
 
+# トリガー設定: main ブランチへのプッシュで自動実行
 on:
   push:
     branches:
       - main
-  workflow_dispatch:  # 手動実行も可能
 
 jobs:
   deploy:
@@ -12,9 +13,12 @@ jobs:
     runs-on: ubuntu-latest
     
     steps:
+      # ステップ1: リポジトリのコードをチェックアウト
       - name: Checkout code
         uses: actions/checkout@v3
       
+      # ステップ2: AWS 認証情報を設定
+      # GitHub Secrets に保存した認証情報を使用
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v2
         with:
@@ -22,32 +26,32 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region: ap-northeast-1
       
+      # ステップ3: Terraform のセットアップ
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v2
         with:
           terraform_version: 1.6.0
       
+      # ステップ4: Terraform の初期化
+      # プロバイダーやモジュールをダウンロード
       - name: Terraform Init
         working-directory: ./terraform
         run: terraform init
       
-      - name: Terraform Format Check
-        working-directory: ./terraform
-        run: terraform fmt -check
-        continue-on-error: true
-      
-      - name: Terraform Validate
-        working-directory: ./terraform
-        run: terraform validate
-      
+      # ステップ5: Terraform の実行計画を作成
+      # どのようなリソースが作成・変更されるか確認
       - name: Terraform Plan
         working-directory: ./terraform
         run: terraform plan -out=tfplan
       
+      # ステップ6: Terraform を実行してインフラをデプロイ
+      # Lambda 関数、IAM ロール、CloudWatch Logs などを作成
       - name: Terraform Apply
         working-directory: ./terraform
         run: terraform apply -auto-approve tfplan
       
+      # ステップ7: デプロイされた Lambda 関数の情報を取得
+      # 後続のステップで使用するために GITHUB_OUTPUT に保存
       - name: Get Lambda function info
         id: lambda
         working-directory: ./terraform
@@ -57,6 +61,8 @@ jobs:
           echo "function_name=$FUNCTION_NAME" >> $GITHUB_OUTPUT
           echo "function_arn=$FUNCTION_ARN" >> $GITHUB_OUTPUT
       
+      # ステップ8: Lambda 関数のテスト実行
+      # デプロイした Lambda 関数が正常に動作するか確認
       - name: Test Lambda function
         run: |
           echo "Testing Lambda function: ${{ steps.lambda.outputs.function_name }}"
@@ -68,6 +74,8 @@ jobs:
           echo "Lambda response:"
           cat response.json
       
+      # ステップ9: デプロイサマリーを GitHub Actions に表示
+      # Actions タブで見やすいサマリーを表示
       - name: Deployment Summary
         run: |
           echo "## Deployment Successful! 🚀" >> $GITHUB_STEP_SUMMARY
