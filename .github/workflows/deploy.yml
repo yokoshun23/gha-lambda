@@ -39,18 +39,18 @@ jobs:
         run: terraform init
       
       # ステップ5: Terraform の実行計画を作成
-      # どのようなリソースが作成・変更されるか確認
+      # どのような変更が適用されるか確認
       - name: Terraform Plan
         working-directory: ./terraform
         run: terraform plan -out=tfplan
       
-      # ステップ6: Terraform を実行してインフラをデプロイ
-      # Lambda 関数、IAM ロール、CloudWatch Logs などを作成
+      # ステップ6: Terraform を実行して変更を適用
+      # Lambda 関数のコードを更新
       - name: Terraform Apply
         working-directory: ./terraform
         run: terraform apply -auto-approve tfplan
       
-      # ステップ7: デプロイされた Lambda 関数の情報を取得
+      # ステップ7: Lambda 関数の情報を取得
       # 後続のステップで使用するために GITHUB_OUTPUT に保存
       - name: Get Lambda function info
         id: lambda
@@ -62,7 +62,7 @@ jobs:
           echo "function_arn=$FUNCTION_ARN" >> $GITHUB_OUTPUT
       
       # ステップ8: Lambda 関数のテスト実行
-      # デプロイした Lambda 関数が正常に動作するか確認
+      # 更新した Lambda 関数が正常に動作するか確認
       - name: Test Lambda function
         run: |
           echo "Testing Lambda function: ${{ steps.lambda.outputs.function_name }}"
@@ -73,19 +73,3 @@ jobs:
             response.json
           echo "Lambda response:"
           cat response.json
-      
-      # ステップ9: デプロイサマリーを GitHub Actions に表示
-      # Actions タブで見やすいサマリーを表示
-      - name: Deployment Summary
-        run: |
-          echo "## Deployment Successful! 🚀" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Lambda Function Details" >> $GITHUB_STEP_SUMMARY
-          echo "- **Function Name**: ${{ steps.lambda.outputs.function_name }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **Function ARN**: ${{ steps.lambda.outputs.function_arn }}" >> $GITHUB_STEP_SUMMARY
-          echo "- **Region**: ap-northeast-1" >> $GITHUB_STEP_SUMMARY
-          echo "" >> $GITHUB_STEP_SUMMARY
-          echo "### Test Result" >> $GITHUB_STEP_SUMMARY
-          echo '```json' >> $GITHUB_STEP_SUMMARY
-          cat response.json >> $GITHUB_STEP_SUMMARY
-          echo '```' >> $GITHUB_STEP_SUMMARY
