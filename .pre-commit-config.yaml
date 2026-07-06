@@ -1,0 +1,14 @@
+repos:
+  - repo: https://github.com/antonbabenko/pre-commit-terraform
+    rev: v1.96.1
+    hooks:
+      - id: terraform_fmt
+      - id: terraform_validate
+        args:
+          - --hook-config=--retry-once-with-cleanup=true
+      # tflint を使う場合は有効化する（要: brew install tflint）
+      # - id: terraform_tflint
+      # terraform-docs で README を自動生成する場合は有効化する（要: brew install terraform-docs）
+      # - id: terraform_docs
+      #   args:
+      #     - --args=--config=.terraform-docs.yml
