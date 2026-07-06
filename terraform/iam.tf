@@ -14,7 +14,7 @@ resource "aws_iam_role" "lambda_exec" {
       }
     ]
   })
-  
+
   tags = {
     Name        = "${var.function_name}-exec-role"
     Environment = var.environment
